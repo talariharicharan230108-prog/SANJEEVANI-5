@@ -152,7 +152,7 @@ gcloud run deploy sanjeevani-5 --source . --region asia-south1 --allow-unauthent
 ### Automated Cloud Run Deployment (GitHub Actions)
 Pushing to `main` runs `.github/workflows/deploy-cloud-run.yml`, which builds the Dockerfile and deploys the full React + FastAPI application to Cloud Run in `asia-south1`. The workflow also supports manual runs from the GitHub Actions tab.
 
-Configure these repository secrets for Workload Identity Federation:
+Configure these repository secrets or variables for Workload Identity Federation:
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`
 - `GCP_SERVICE_ACCOUNT`
 
