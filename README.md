@@ -149,6 +149,15 @@ FastAPI automatically mounts compiled Vite assets (`/assets` and `/`) when `./st
 gcloud run deploy sanjeevani-5 --source . --region asia-south1 --allow-unauthenticated
 ```
 
+### Automated Cloud Run Deployment (GitHub Actions)
+Pushing to `main` runs `.github/workflows/deploy-cloud-run.yml`, which builds the Dockerfile and deploys the full React + FastAPI application to Cloud Run in `asia-south1`. The workflow also supports manual runs from the GitHub Actions tab.
+
+Configure these repository secrets for Workload Identity Federation:
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`
+- `GCP_SERVICE_ACCOUNT`
+
+Set the `GCP_PROJECT_ID` repository variable if the project ID cannot be inferred from the configured identity. The Google Cloud project must have Cloud Run, Cloud Build, and Artifact Registry APIs enabled, and the service account must have the permissions required to deploy Cloud Run services from source. After a successful run, the Actions summary shows the live service URL.
+
 ### Manual Setup & Pytest Verification (`backend/tests/test_swarm.py`)
 Tests verified in `backend/tests/test_swarm.py`:
 - `test_hazard_intersection_and_reroute`
