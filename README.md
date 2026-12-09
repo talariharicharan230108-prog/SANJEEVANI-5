@@ -1,4 +1,6 @@
 # SANJEEVANI-5
+[![Deploy SANJEEVANI-5 to Cloud Run](https://github.com/talariharicharan230108-prog/SANJEEVANI-5/actions/workflows/deploy-cloud-run.yml/badge.svg)](https://github.com/talariharicharan230108-prog/SANJEEVANI-5/actions/workflows/deploy-cloud-run.yml)
+
 **Autonomous Emergency Response & Supply Chain Logistics Multi-Agent Swarm**
 
 SANJEEVANI-5 is a real-time, full-stack disaster relief command center centered on the **Hyderabad / Secunderabad, India** metropolitan sector (`17.3850, 78.4867`). Five collaborative AI agents—**SENTINEL**, **QUARTERMASTER**, **PATHFINDER**, **CRITIC**, and **COMMANDER**—communicate over an asynchronous event bus with an adversarial Reflexion debate loop (`Propose → Veto → Revise → Ratify`) and stream live reasoning and telemetry over WebSockets to a dark-mode Mission Control Leaflet interface.
