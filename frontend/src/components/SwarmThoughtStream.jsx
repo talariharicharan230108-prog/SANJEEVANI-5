@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Bot, Download, ShieldCheck, Sparkles } from "lucide-react";
 import { API_BASE } from "../hooks/useSwarmSocket";
 
@@ -65,7 +65,7 @@ const AGENT_STYLES = {
 
 const FILTERS = ["ALL", "SENTINEL", "QUARTERMASTER", "PATHFINDER", "CRITIC", "COMMANDER"];
 
-export default function SwarmThoughtStream({
+function SwarmThoughtStream({
   logs = [],
   activeAgents = {},
   auditLedger = [],
@@ -75,20 +75,22 @@ export default function SwarmThoughtStream({
   const [filter, setFilter] = useState("ALL");
   const bottomRef = useRef(null);
 
-  const visibleLogs =
-    filter === "ALL" ? logs : logs.filter((entry) => entry.agent === filter);
+  const visibleLogs = useMemo(
+    () => (filter === "ALL" ? logs : logs.filter((entry) => entry.agent === filter)),
+    [filter, logs]
+  );
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [visibleLogs.length]);
 
-  const handleExportAudit = async () => {
+  const handleExportAudit = useCallback(async () => {
     let payload = null;
     try {
       const res = await fetch(`${API_BASE}/api/audit/ledger`);
       if (res.ok) payload = await res.json();
-    } catch {
-      // Fallback to in-memory snapshot ledger if offline
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
     }
     if (!payload) {
       payload = {
@@ -113,7 +115,10 @@ export default function SwarmThoughtStream({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-  };
+  }, [auditLedger, impact, weather]);
+  const handleFilterChange = useCallback((event) => {
+    setFilter(event.currentTarget.dataset.filter);
+  }, []);
 
   return (
     <aside aria-label="Swarm Thought Stream and Audit Ledger" className="glass-panel rounded-xl p-3.5 flex flex-col h-full min-h-0 border border-cyan-500/20">
@@ -208,7 +213,8 @@ export default function SwarmThoughtStream({
             type="button"
             aria-pressed={filter === f}
             aria-label={`Filter stream by ${f}`}
-            onClick={() => setFilter(f)}
+            data-filter={f}
+            onClick={handleFilterChange}
             className={`text-[9px] font-mono px-2 py-0.5 rounded border transition-colors ${
               filter === f
                 ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-200"
@@ -266,3 +272,5 @@ export default function SwarmThoughtStream({
     </aside>
   );
 }
+
+export default React.memo(SwarmThoughtStream);

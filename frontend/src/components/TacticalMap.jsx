@@ -11,6 +11,7 @@ import {
 } from "react-leaflet";
 
 const HYDERABAD_CENTER = [17.385, 78.4867];
+const MAP_CONTAINER_STYLE = { height: "100%", width: "100%", minHeight: "460px" };
 
 function makeWarehouseIcon(status) {
   const isDepleted = status === "DEPLETED";
@@ -109,17 +110,22 @@ function makeGhostCollisionIcon(callsign) {
   });
 }
 
-function MapDropHandler({ dropMode, onDropHazard }) {
-  useMapEvents({
-    click(e) {
+const MapDropHandler = React.memo(function MapDropHandler({ dropMode, onDropHazard }) {
+  const handleMapClick = React.useCallback(
+    (event) => {
       if (!dropMode || !onDropHazard) return;
-      onDropHazard(e.latlng.lat, e.latlng.lng);
+      onDropHazard(event.latlng.lat, event.latlng.lng);
     },
+    [dropMode, onDropHazard]
+  );
+
+  useMapEvents({
+    click: handleMapClick,
   });
   return null;
-}
+});
 
-export default function TacticalMap({
+function TacticalMap({
   warehouses = [],
   shelters = [],
   vehicles = [],
@@ -128,17 +134,47 @@ export default function TacticalMap({
   dropMode = false,
   onDropHazard,
 }) {
+  const activeHazards = useMemo(() => hazards.filter((h) => h.active), [hazards]);
+  const activeRoutes = useMemo(
+    () =>
+      vehicles
+        .filter((v) => v.status !== "IDLE" && v.route && v.route.length >= 2)
+        .map((v) => {
+          const positions = [
+            [v.location.lat, v.location.lng],
+            ...v.route.slice(v.route_index + 1).map((pt) => [pt.lat, pt.lng]),
+          ];
+          const isDrone = v.vehicle_type === "MEDICAL_DRONE";
+          return {
+            id: v.id,
+            positions,
+            color: isDrone ? "#FBBF24" : v.rerouted ? "#F59E0B" : "#22D3EE",
+            weight: isDrone ? 2.5 : 3,
+            dashArray: isDrone ? "6 6" : v.rerouted ? "8 5" : undefined,
+          };
+        })
+        .filter((route) => route.positions.length >= 2),
+    [vehicles]
+  );
+
+  // Icon keys include visual inputs only, avoiding Leaflet icon rebuilds on telemetry-only updates.
+  const warehouseIconKey = warehouses
+    .map((warehouse) => `${warehouse.id}:${warehouse.status}`)
+    .join("|");
   const warehouseIcons = useMemo(() => {
     const map = {};
     for (const w of warehouses) map[w.id] = makeWarehouseIcon(w.status);
     return map;
-  }, [warehouses]);
+  }, [warehouseIconKey]);
 
+  const shelterIconKey = shelters
+    .map((shelter) => `${shelter.id}:${shelter.sos_active}:${shelter.urgency_level}`)
+    .join("|");
   const shelterIcons = useMemo(() => {
     const map = {};
     for (const s of shelters) map[s.id] = makeShelterIcon(s.sos_active, s.urgency_level);
     return map;
-  }, [shelters]);
+  }, [shelterIconKey]);
 
   // Key vehicle icons only on callsign/type/status so 1s coordinate ticks glide smoothly
   const vehicleIconKey = vehicles
@@ -152,11 +188,14 @@ export default function TacticalMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vehicleIconKey]);
 
+  const ghostIconKey = ghostRoutes
+    .map((ghost) => `${ghost.id}:${ghost.vehicle_callsign}`)
+    .join("|");
   const ghostIcons = useMemo(() => {
     const map = {};
     for (const g of ghostRoutes) map[g.id] = makeGhostCollisionIcon(g.vehicle_callsign);
     return map;
-  }, [ghostRoutes]);
+  }, [ghostIconKey]);
 
   return (
     <section
@@ -176,7 +215,7 @@ export default function TacticalMap({
         center={HYDERABAD_CENTER}
         zoom={11}
         scrollWheelZoom={true}
-        style={{ height: "100%", width: "100%", minHeight: "460px" }}
+        style={MAP_CONTAINER_STYLE}
         className={`h-full w-full z-0 ${dropMode ? "drop-mode-active" : ""}`}
       >
         <MapDropHandler dropMode={dropMode} onDropHazard={onDropHazard} />
@@ -186,9 +225,7 @@ export default function TacticalMap({
         />
 
         {/* Pulsing Hazard / Flood Zones */}
-        {hazards
-          .filter((h) => h.active)
-          .map((h) => (
+        {activeHazards.map((h) => (
             <Circle
               key={h.id}
               center={[h.center.lat, h.center.lng]}
@@ -253,30 +290,18 @@ export default function TacticalMap({
         ))}
 
         {/* Active Delivery Polylines */}
-        {vehicles
-          .filter((v) => v.status !== "IDLE" && v.route && v.route.length >= 2)
-          .map((v) => {
-            const remainingRoute = [
-              [v.location.lat, v.location.lng],
-              ...v.route.slice(v.route_index + 1).map((pt) => [pt.lat, pt.lng]),
-            ];
-            if (remainingRoute.length < 2) return null;
-            const isDrone = v.vehicle_type === "MEDICAL_DRONE";
-            const color = isDrone ? "#FBBF24" : v.rerouted ? "#F59E0B" : "#22D3EE";
-
-            return (
-              <Polyline
-                key={`route-${v.id}`}
-                positions={remainingRoute}
-                pathOptions={{
-                  color,
-                  weight: isDrone ? 2.5 : 3,
-                  opacity: 0.85,
-                  dashArray: isDrone ? "6 6" : v.rerouted ? "8 5" : undefined,
-                }}
-              />
-            );
-          })}
+        {activeRoutes.map((route) => (
+          <Polyline
+            key={`route-${route.id}`}
+            positions={route.positions}
+            pathOptions={{
+              color: route.color,
+              weight: route.weight,
+              opacity: 0.85,
+              dashArray: route.dashArray,
+            }}
+          />
+        ))}
 
         {/* Warehouse Markers */}
         {warehouses.map((w) => (
@@ -380,11 +405,13 @@ export default function TacticalMap({
   );
 }
 
-function LegendItem({ color, label }) {
+export default React.memo(TacticalMap);
+
+const LegendItem = React.memo(function LegendItem({ color, label }) {
   return (
     <div className="flex items-center gap-1.5 text-slate-300">
       <span className={`h-2.5 w-2.5 rounded-full ${color}`} />
       <span>{label}</span>
     </div>
   );
-}
+});

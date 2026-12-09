@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,12 +14,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from config import DEFAULT_SIMULATION_TICK_INTERVAL_SEC, SIMULATION_CONFIG
 from models import CustomHazardRequest, NlSosRequest
 from simulation import SimulationManager
 
 load_dotenv()
 
-TICK_INTERVAL_SEC = float(os.getenv("SIMULATION_TICK_SEC", "1.0"))
+logger = logging.getLogger("sanjeevani5")
+TICK_INTERVAL_SEC = float(
+    os.getenv("SIMULATION_TICK_SEC", str(DEFAULT_SIMULATION_TICK_INTERVAL_SEC))
+)
 sim_manager = SimulationManager()
 
 OPENAPI_TAGS = [
@@ -39,20 +44,20 @@ async def simulation_loop() -> None:
         await asyncio.sleep(TICK_INTERVAL_SEC)
         try:
             await sim_manager.tick_once(dt_seconds=TICK_INTERVAL_SEC)
-            if sim_manager.tick_count > 0 and sim_manager.tick_count % 60 == 0:
+            if (
+                sim_manager.tick_count > 0
+                and sim_manager.tick_count % SIMULATION_CONFIG.weather_refresh_interval_ticks == 0
+            ):
                 await sim_manager.refresh_weather(emit_log=False)
-        except Exception:
-            # Keep background loop alive during live demos
+        except (KeyError, ValueError, RuntimeError):
+            logger.exception("Recoverable simulation tick failed; continuing the loop")
             continue
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Manage background simulation loop lifecycle across FastAPI startup and shutdown."""
-    try:
-        await sim_manager.refresh_weather(emit_log=True)
-    except Exception:
-        pass
+    await sim_manager.refresh_weather(emit_log=True)
     task = asyncio.create_task(simulation_loop())
     try:
         yield
@@ -212,8 +217,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             if data == "ping":
                 await websocket.send_json({"type": "PONG"})
     except WebSocketDisconnect:
-        sim_manager.clients.discard(websocket)
-    except Exception:
+        pass
+    except (RuntimeError, OSError) as exc:
+        logger.warning("WebSocket connection closed unexpectedly: %s", exc)
+    finally:
         sim_manager.clients.discard(websocket)
 
 

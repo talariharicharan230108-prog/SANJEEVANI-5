@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from config import (
+    DRONE_SPEED_KMPH,
+    HYDERABAD_CENTER_LAT,
+    TRUCK_SPEEDS_KMPH,
+    VAN_SPEEDS_KMPH,
+)
 from models import (
     AgentMessage,
     Coordinates,
@@ -12,7 +18,7 @@ from models import (
 )
 
 # Hyderabad / Secunderabad regional center
-HYDERABAD_CENTER = Coordinates(lat=17.3850, lng=78.4867)
+HYDERABAD_CENTER = Coordinates(lat=HYDERABAD_CENTER_LAT, lng=78.4867)
 
 # Outer Ring Road & strategic bypass waypoints for dynamic hazard detouring
 ORR_WAYPOINTS: dict[str, Coordinates] = {
@@ -119,7 +125,7 @@ def build_initial_vehicles() -> list[Vehicle]:
             vehicle_type="HEAVY_TRUCK",
             location=Coordinates(lat=17.4220, lng=78.4880),
             fuel_or_battery_pct=84.0,
-            speed_kmh=46.0,
+            speed_kmh=TRUCK_SPEEDS_KMPH[0],
             status="EN_ROUTE",
             origin_warehouse_id="WH-SEC",
             target_shelter_id="SH-CHA",
@@ -142,7 +148,7 @@ def build_initial_vehicles() -> list[Vehicle]:
             vehicle_type="HEAVY_TRUCK",
             location=Coordinates(lat=17.4120, lng=78.3950),
             fuel_or_battery_pct=78.0,
-            speed_kmh=50.0,
+            speed_kmh=TRUCK_SPEEDS_KMPH[1],
             status="EN_ROUTE",
             origin_warehouse_id="WH-GAC",
             target_shelter_id="SH-LBN",
@@ -165,7 +171,7 @@ def build_initial_vehicles() -> list[Vehicle]:
             vehicle_type="HEAVY_TRUCK",
             location=Coordinates(lat=17.4350, lng=78.5150),
             fuel_or_battery_pct=89.0,
-            speed_kmh=48.0,
+            speed_kmh=TRUCK_SPEEDS_KMPH[2],
             status="EN_ROUTE",
             origin_warehouse_id="WH-UPP",
             target_shelter_id="SH-KUK",
@@ -188,7 +194,7 @@ def build_initial_vehicles() -> list[Vehicle]:
             vehicle_type="RAPID_VAN",
             location=Coordinates(lat=17.4620, lng=78.4580),
             fuel_or_battery_pct=91.0,
-            speed_kmh=62.0,
+            speed_kmh=VAN_SPEEDS_KMPH[0],
             status="EN_ROUTE",
             origin_warehouse_id="WH-SEC",
             target_shelter_id="SH-KUK",
@@ -210,7 +216,7 @@ def build_initial_vehicles() -> list[Vehicle]:
             vehicle_type="RAPID_VAN",
             location=Coordinates(lat=17.4401, lng=78.3489),
             fuel_or_battery_pct=96.0,
-            speed_kmh=64.0,
+            speed_kmh=VAN_SPEEDS_KMPH[1],
             status="IDLE",
             origin_warehouse_id="WH-GAC",
             target_shelter_id=None,
@@ -227,7 +233,7 @@ def build_initial_vehicles() -> list[Vehicle]:
             vehicle_type="MEDICAL_DRONE",
             location=Coordinates(lat=17.4399, lng=78.4983),
             fuel_or_battery_pct=98.0,
-            speed_kmh=92.0,
+            speed_kmh=DRONE_SPEED_KMPH,
             status="IDLE",
             origin_warehouse_id="WH-SEC",
             target_shelter_id=None,

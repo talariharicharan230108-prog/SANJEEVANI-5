@@ -11,7 +11,7 @@ SANJEEVANI-5 is a real-time, full-stack disaster relief command center centered 
 
 | Prompt Requirement | Module / File | Class / Function | Implemented Behavior |
 | :--- | :--- | :--- | :--- |
-| **Monitor weather conditions & disaster hazards** | `backend/agents/swarm.py`<br>`backend/weather_service.py`<br>`backend/simulation.py` | `SwarmOrchestrator.sentinel_evaluate_flash_flood`<br>`fetch_hyderabad_weather`<br>`SimulationManager._spawn_hazard_and_react` | Ingests live Open-Meteo telemetry, drives precipitation-based flood expansion, creates geofenced `Hazard` polygons, and emits `HAZARD_DETECTED`. |
+| **Monitor weather conditions & disaster hazards** | `backend/agents/swarm.py`<br>`backend/weather_service.py`<br>`backend/simulation.py` | `SwarmOrchestrator.sentinel_evaluate_flash_flood`<br>`fetch_hyderabad_weather`<br>`SimulationManager._spawn_hazard_and_react` | Ingests TTL-cached Open-Meteo telemetry, drives precipitation-based flood expansion, creates geofenced `Hazard` polygons, and emits `HAZARD_DETECTED`. |
 | **Track vehicle locations, fuel/battery & cold-chain state** | `backend/simulation.py`<br>`backend/seed_data.py` | `SimulationManager.tick_once`<br>`build_initial_vehicles` | Advances 6 fleet units (`Truck-01..03`, `Van-01..02`, `Drone-01`) every 1s along polylines, updating GPS coordinates, ETA, fuel/battery, and ambient cold-chain thermal decay. |
 | **Identify available supplies & manage depot stock** | `backend/agents/swarm.py`<br>`backend/seed_data.py` | `SwarmOrchestrator.quartermaster_handle_sos`<br>`SwarmOrchestrator.quartermaster_handle_depletion` | Tracks itemized stock (`medical_kits`, `clean_water`, `food_rations`, `power_packs`) across 3 depots and splits orders when a hub depletes. |
 | **Determine safe delivery routes & airborne fallback** | `backend/agents/swarm.py` | `route_intersects_hazard`<br>`SwarmOrchestrator.compute_safe_ground_route`<br>`SwarmOrchestrator.evaluate_contract_net_bids`<br>`SwarmOrchestrator.dispatch_drone` | Performs point-to-segment flood checks, runs Contract-Net bidding, plots Outer Ring Road detours, and launches `Drone-01` airlifts. |
@@ -103,7 +103,7 @@ where $w_{\text{urgency}} \in \{\text{CRITICAL}: 4.0,\; \text{HIGH}: 2.4,\; \tex
 ## 5. Differentiating Engineering Features
 
 1. **Live Real-World Weather Ingestion (`backend/weather_service.py`):**
-   - Fetches real-time Hyderabad temperature, wind speed, precipitation, and WMO condition codes from the **Open-Meteo API** (`fetch_hyderabad_weather`) on startup and every 60 seconds, with silent `FALLBACK_SENSOR` resilience when offline.
+   - Fetches real-time Hyderabad temperature, wind speed, precipitation, and WMO condition codes from the **Open-Meteo API** (`fetch_hyderabad_weather`) with a 60-second in-memory TTL cache and `FALLBACK_SENSOR` resilience when offline.
    - Feeds live meteorological telemetry into **SENTINEL** and renders a live `HYD METEO` pill in `TopKpiBar.jsx`.
 2. **Natural-Language Field Radio / Citizen SOS Ingest (`POST /api/chaos/nl-sos`):**
    - Operators or judges can submit free-form radio reports (e.g., *"Bridge flooded near Begumpet, 250 stranded need insulin & water"*) via the left-sidebar **Field Radio SOS Ingest** panel.
@@ -162,6 +162,12 @@ Tests verified in `backend/tests/test_swarm.py`:
 - `test_critic_veto_and_self_correction`
 - `test_ghost_baseline_collision_tracking`
 - `test_input_validation_constraints`
+- `test_simulation_config_values_are_typed_and_immutable`
+- `test_state_broadcast_skips_snapshot_without_clients`
+- `test_weather_fetch_reuses_live_telemetry_until_ttl_expiry`
+- `test_weather_fetch_runs_sync_request_off_event_loop`
+- `test_gemini_request_runs_off_event_loop`
+- `test_hazard_bounding_box_skips_point_distance`
 
 ```bash
 # Backend
@@ -178,5 +184,3 @@ cd frontend
 npm install
 npm run dev
 ```
-
-See [PITCH_GUIDE.md](PITCH_GUIDE.md) for the 3-minute live demo script and judge Q&A.

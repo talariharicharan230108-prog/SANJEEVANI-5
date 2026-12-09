@@ -3,21 +3,37 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import sys
+import threading
 import urllib.request
+from dataclasses import FrozenInstanceError
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
 
 # Ensure /backend is importable regardless of pytest working directory
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+import agents.swarm as swarm_module
+import gemini_client as gemini_module
 from agents.swarm import SwarmOrchestrator, route_intersects_hazard
+from config import (
+    COLD_CHAIN_MIN_INTEGRITY_PCT,
+    FLOOD_BUFFER_M,
+    SIMULATION_CONFIG,
+    WEATHER_CACHE_TTL_SEC,
+    SimulationConfig,
+)
 from gemini_client import GeminiReasoningClient
 from models import AgentMessage, Coordinates, CustomHazardRequest, Hazard, NlSosRequest
 from pydantic import ValidationError
-from seed_data import build_initial_shelters, build_initial_vehicles, build_initial_warehouses
+from seed_data import build_initial_shelters, build_initial_vehicles
 from simulation import SimulationManager
-from weather_service import fetch_hyderabad_weather
+import services.weather as weather_service
+from services.weather import WeatherTelemetry, fetch_hyderabad_weather
 
 
 def test_hazard_intersection_and_reroute(monkeypatch) -> None:
@@ -95,7 +111,6 @@ def test_hybrid_fallback_resilience(monkeypatch) -> None:
         captured_logs.append(msg)
 
     orchestrator = SwarmOrchestrator(llm=client, on_log=capture)
-    warehouses = build_initial_warehouses()
     shelters = build_initial_shelters()
     vehicles = build_initial_vehicles()
 
@@ -152,10 +167,11 @@ def test_nl_sos_parsing_and_dispatch(monkeypatch) -> None:
 def test_open_meteo_offline_fallback(monkeypatch) -> None:
     """Prove Open-Meteo weather fetcher degrades cleanly to FALLBACK_SENSOR when offline."""
 
-    def raise_offline(*_args, **_kwargs):
-        raise OSError("Simulated offline network")
-
-    monkeypatch.setattr(urllib.request, "urlopen", raise_offline)
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        Mock(side_effect=OSError("Simulated offline network")),
+    )
     weather = asyncio.run(fetch_hyderabad_weather())
 
     assert weather.source == "FALLBACK_SENSOR"
@@ -223,8 +239,6 @@ def test_ghost_baseline_collision_tracking(monkeypatch) -> None:
 
 def test_input_validation_constraints() -> None:
     """Prove strict Pydantic Field bounds reject invalid coordinates and blank/oversized NL-SOS inputs."""
-    import pytest
-
     with pytest.raises(ValidationError):
         CustomHazardRequest(lat=95.0, lng=78.4867)
 
@@ -239,3 +253,169 @@ def test_input_validation_constraints() -> None:
 
     valid_alias = NlSosRequest(message="Flood near Begumpet, 100 need water")
     assert "Begumpet" in valid_alias.text
+
+
+def test_simulation_config_values_are_typed_and_immutable() -> None:
+    config = SimulationConfig()
+
+    assert config == SIMULATION_CONFIG
+    assert config.weather_cache_ttl_sec == WEATHER_CACHE_TTL_SEC == 60.0
+    assert config.flood_buffer_m == FLOOD_BUFFER_M == 180.0
+    assert config.cold_chain_min_integrity_pct == COLD_CHAIN_MIN_INTEGRITY_PCT == 85.0
+    with pytest.raises(FrozenInstanceError):
+        config.weather_cache_ttl_sec = 10.0
+
+
+def test_state_broadcast_skips_snapshot_without_clients(monkeypatch) -> None:
+    sim = SimulationManager()
+    snapshot_builder = Mock(side_effect=AssertionError("Snapshot should not be serialized"))
+    monkeypatch.setattr(sim, "get_snapshot", snapshot_builder)
+
+    asyncio.run(sim.broadcast_state())
+
+    snapshot_builder.assert_not_called()
+    message = Mock()
+    message.agent = "SENTINEL"
+    message.ai_mode = "HYBRID_FALLBACK"
+    message.model_dump.side_effect = AssertionError("Message should not be serialized")
+
+    asyncio.run(sim._record_and_broadcast_log(message))
+
+    message.model_dump.assert_not_called()
+    assert sim.logs[-1] is message
+
+
+def test_weather_fetch_reuses_live_telemetry_until_ttl_expiry(monkeypatch) -> None:
+    clock = [0.0]
+    calls = 0
+
+    def fake_fetch() -> WeatherTelemetry:
+        nonlocal calls
+        calls += 1
+        return WeatherTelemetry(
+            temperature_c=28.0,
+            precipitation_mm=0.0,
+            wind_speed_kmh=9.0,
+            weather_code=1,
+            condition="Mainly Clear",
+            source="OPEN_METEO_LIVE",
+            updated_at="12:00:00",
+        )
+
+    monkeypatch.setattr(weather_service, "_weather_cache", None)
+    monkeypatch.setattr(weather_service, "_weather_cache_expires_at", 0.0)
+    monkeypatch.setattr(weather_service, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(weather_service, "_fetch_open_meteo_sync", fake_fetch)
+
+    async def fetch_three_times() -> tuple[WeatherTelemetry, WeatherTelemetry, WeatherTelemetry]:
+        first = await fetch_hyderabad_weather()
+        clock[0] = SIMULATION_CONFIG.weather_cache_ttl_sec - 1
+        cached = await fetch_hyderabad_weather()
+        clock[0] = SIMULATION_CONFIG.weather_cache_ttl_sec + 1
+        refreshed = await fetch_hyderabad_weather()
+        return first, cached, refreshed
+
+    first, cached, refreshed = asyncio.run(fetch_three_times())
+
+    assert first is cached
+    assert refreshed is not cached
+    assert calls == 2
+
+
+def test_weather_fetch_runs_sync_request_off_event_loop(monkeypatch) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    live_weather = WeatherTelemetry(source="OPEN_METEO_LIVE")
+
+    def blocking_fetch() -> WeatherTelemetry:
+        started.set()
+        release.wait(timeout=0.25)
+        return live_weather
+
+    monkeypatch.setattr(weather_service, "_weather_cache", None)
+    monkeypatch.setattr(weather_service, "_weather_cache_expires_at", 0.0)
+    monkeypatch.setattr(weather_service, "_fetch_open_meteo_sync", blocking_fetch)
+
+    async def exercise_event_loop() -> tuple[bool, WeatherTelemetry]:
+        fetch_task = asyncio.create_task(fetch_hyderabad_weather())
+        assert await asyncio.wait_for(asyncio.to_thread(started.wait), timeout=0.5)
+        await asyncio.sleep(0)
+        remained_responsive = not fetch_task.done()
+        release.set()
+        return remained_responsive, await fetch_task
+
+    remained_responsive, weather = asyncio.run(exercise_event_loop())
+
+    assert remained_responsive
+    assert weather is live_weather
+
+
+def test_gemini_request_runs_off_event_loop(monkeypatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingModels:
+        def generate_content(self, **kwargs):
+            started.set()
+            release.wait(timeout=0.25)
+            assert kwargs["model"] == "gemini-2.5-flash"
+            return SimpleNamespace(
+                text='{"title":"Test","message":"Responsive","action_summary":"Test"}'
+            )
+
+    client = GeminiReasoningClient()
+    client._client = SimpleNamespace(models=BlockingModels())
+    monkeypatch.setattr(
+        gemini_module,
+        "types",
+        SimpleNamespace(GenerateContentConfig=lambda **kwargs: kwargs),
+    )
+
+    async def exercise_event_loop() -> tuple[bool, tuple[str, str, str]]:
+        request_task = asyncio.create_task(
+            client.generate_reasoning(
+                agent="TEST",
+                scenario="Non-blocking test",
+                context={},
+                fallback_title="Fallback",
+                fallback_message="Fallback message",
+            )
+        )
+        assert await asyncio.wait_for(asyncio.to_thread(started.wait), timeout=0.5)
+        await asyncio.sleep(0)
+        remained_responsive = not request_task.done()
+        release.set()
+        return remained_responsive, await request_task
+
+    remained_responsive, result = asyncio.run(exercise_event_loop())
+
+    assert remained_responsive
+    assert result == ("Test", "Responsive", "GEMINI_LIVE")
+
+
+def test_hazard_bounding_box_skips_point_distance(monkeypatch) -> None:
+    hazard = Hazard(
+        id="HAZ-FAR",
+        name="Distant Flood",
+        hazard_type="FLASH_FLOOD",
+        center=Coordinates(lat=17.0, lng=78.0),
+        radius_m=100,
+        severity="CRITICAL",
+        affected_corridor="Distant Corridor",
+        active=True,
+        created_at="00:00:00",
+    )
+    distant_route = [
+        Coordinates(lat=17.4, lng=78.5),
+        Coordinates(lat=17.41, lng=78.51),
+    ]
+
+    def fail_if_distance_checked(*args, **kwargs):
+        pytest.fail(
+            f"Distant hazard should be rejected before distance calculation: {args}, {kwargs}"
+        )
+
+    monkeypatch.setattr(swarm_module, "point_to_segment_distance_m", fail_if_distance_checked)
+
+    assert not route_intersects_hazard(distant_route, 0, hazard)

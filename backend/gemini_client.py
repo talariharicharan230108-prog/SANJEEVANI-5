@@ -2,19 +2,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 from typing import Any, Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from models import ParsedNlSos
 
 try:
     from google import genai
     from google.genai import types
+    from google.genai.errors import APIError as GeminiAPIError
 except ImportError:  # pragma: no cover - fallback if package absent
     genai = None
     types = None
+    GeminiAPIError = RuntimeError
+
+logger = logging.getLogger("sanjeevani5")
 
 
 class StructuredAgentDecision(BaseModel):
@@ -36,7 +41,8 @@ class GeminiReasoningClient:
         if self.api_key and genai is not None:
             try:
                 self._client = genai.Client(api_key=self.api_key)
-            except Exception:
+            except (GeminiAPIError, ValueError, TypeError, RuntimeError, OSError) as exc:
+                logger.warning("Gemini client initialization failed: %s", exc)
                 self._client = None
 
     @property
@@ -81,8 +87,16 @@ class GeminiReasoningClient:
             raw_text = (response.text or "").strip()
             parsed = StructuredAgentDecision.model_validate_json(raw_text)
             return parsed.title[:70], parsed.message[:260], "GEMINI_LIVE"
-        except Exception:
-            # Seamless zero-crash demo fallback on timeout, quota, or key failure
+        except (
+            asyncio.TimeoutError,
+            GeminiAPIError,
+            ValidationError,
+            ValueError,
+            TypeError,
+            OSError,
+            RuntimeError,
+        ) as exc:
+            logger.warning("Gemini reasoning failed; using hybrid fallback: %s", exc)
             return fallback_title, fallback_message, "HYBRID_FALLBACK"
 
     async def parse_nl_sos(self, text: str) -> tuple[ParsedNlSos, Literal["GEMINI_LIVE", "HYBRID_FALLBACK"]]:
@@ -114,7 +128,16 @@ class GeminiReasoningClient:
             )
             parsed = ParsedNlSos.model_validate_json((response.text or "").strip())
             return parsed, "GEMINI_LIVE"
-        except Exception:
+        except (
+            asyncio.TimeoutError,
+            GeminiAPIError,
+            ValidationError,
+            ValueError,
+            TypeError,
+            OSError,
+            RuntimeError,
+        ) as exc:
+            logger.warning("Gemini SOS parsing failed; using heuristic fallback: %s", exc)
             return fallback, "HYBRID_FALLBACK"
 
     @staticmethod

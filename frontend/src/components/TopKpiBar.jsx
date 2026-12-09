@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import {
   AlertTriangle,
   Clock,
@@ -12,7 +12,7 @@ import {
   Truck,
 } from "lucide-react";
 
-export default function TopKpiBar({
+function TopKpiBar({
   kpis,
   weather,
   connected,
@@ -28,6 +28,18 @@ export default function TopKpiBar({
   const activeHazards = kpis?.active_hazards ?? 0;
   const avgResponse = kpis?.avg_response_time_min ?? 0;
   const aiMode = kpis?.ai_engine_mode ?? "HYBRID_FALLBACK";
+  const deliveredLabel = useMemo(
+    () => `${delivered.toLocaleString()} u`,
+    [delivered]
+  );
+  const avgResponseLabel = useMemo(() => `${avgResponse.toFixed(1)}m`, [avgResponse]);
+  const weatherLabel = useMemo(
+    () =>
+      weather
+        ? `${weather.temperature_c}°C • ${weather.wind_speed_kmh}km/h`
+        : "29.4°C",
+    [weather]
+  );
 
   return (
     <header
@@ -57,27 +69,31 @@ export default function TopKpiBar({
       {/* KPI Pills */}
       <div role="region" aria-label="Operational KPIs" className="flex flex-wrap items-center gap-2 shrink-0">
         <KpiCard
-          icon={<Truck className="h-4 w-4 text-cyan-400" />}
+          Icon={Truck}
+          iconClass="h-4 w-4 text-cyan-400"
           label="Missions"
           value={activeMissions}
           accent="text-cyan-300"
         />
         <KpiCard
-          icon={<PackageCheck className="h-4 w-4 text-emerald-400" />}
+          Icon={PackageCheck}
+          iconClass="h-4 w-4 text-emerald-400"
           label="Delivered"
-          value={`${delivered.toLocaleString()} u`}
+          value={deliveredLabel}
           accent="text-emerald-300"
         />
         <KpiCard
-          icon={<AlertTriangle className="h-4 w-4 text-rose-400" />}
+          Icon={AlertTriangle}
+          iconClass="h-4 w-4 text-rose-400"
           label="Hazards"
           value={activeHazards}
           accent={activeHazards > 1 ? "text-rose-400" : "text-amber-300"}
         />
         <KpiCard
-          icon={<Clock className="h-4 w-4 text-amber-400" />}
+          Icon={Clock}
+          iconClass="h-4 w-4 text-amber-400"
           label="Avg ETA"
-          value={`${avgResponse.toFixed(1)}m`}
+          value={avgResponseLabel}
           accent="text-amber-300"
         />
       </div>
@@ -129,9 +145,7 @@ export default function TopKpiBar({
           <CloudSun className="h-3.5 w-3.5 text-sky-400 shrink-0" />
           <span className="text-sky-300 font-semibold">HYD METEO</span>
           <span className="text-slate-300">
-            {weather
-              ? `${weather.temperature_c}°C • ${weather.wind_speed_kmh}km/h`
-              : "29.4°C"}
+            {weatherLabel}
           </span>
           {weather?.source === "OPEN_METEO_LIVE" && (
             <span className="text-[9px] px-1 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
@@ -177,11 +191,19 @@ export default function TopKpiBar({
   );
 }
 
-function KpiCard({ icon, label, value, accent }) {
+export default React.memo(TopKpiBar);
+
+const KpiCard = React.memo(function KpiCard({
+  Icon,
+  iconClass,
+  label,
+  value,
+  accent,
+}) {
   return (
     <div className="shrink-0 whitespace-nowrap rounded-lg bg-[#0A101D]/90 border border-slate-800/90 px-2.5 py-1.5 flex items-center gap-2">
       <div className="h-7 w-7 rounded-md bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
-        {icon}
+        <Icon className={iconClass} />
       </div>
       <div>
         <div className="text-[10px] uppercase tracking-wider text-slate-400 leading-none mb-0.5">
@@ -193,4 +215,4 @@ function KpiCard({ icon, label, value, accent }) {
       </div>
     </div>
   );
-}
+});

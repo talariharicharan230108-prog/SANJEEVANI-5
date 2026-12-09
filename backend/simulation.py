@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import uuid
+import logging
 from datetime import datetime, timezone
 from typing import Any
+
+from fastapi import WebSocketDisconnect
 
 from agents.swarm import (
     SwarmOrchestrator,
@@ -13,6 +15,7 @@ from agents.swarm import (
     route_distance_km,
     route_intersects_hazard,
 )
+from config import SIMULATION_CONFIG
 from gemini_client import GeminiReasoningClient
 from models import (
     AgentMessage,
@@ -28,7 +31,7 @@ from models import (
     Vehicle,
     Warehouse,
 )
-from weather_service import WeatherTelemetry, fetch_hyderabad_weather
+from services.weather import WeatherTelemetry, fetch_hyderabad_weather
 from seed_data import (
     build_initial_hazards,
     build_initial_logs,
@@ -36,6 +39,8 @@ from seed_data import (
     build_initial_vehicles,
     build_initial_warehouses,
 )
+
+logger = logging.getLogger("sanjeevani5")
 
 
 class SimulationManager:
@@ -164,7 +169,8 @@ class SimulationManager:
         for ws in list(self.clients):
             try:
                 await ws.send_json(payload)
-            except Exception:
+            except (WebSocketDisconnect, RuntimeError, OSError) as exc:
+                logger.warning("Removing disconnected websocket client: %s", exc)
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
@@ -174,9 +180,13 @@ class SimulationManager:
         if len(self.logs) > 120:
             self.logs = self.logs[-120:]
         self._append_audit_entry(msg, confidence=0.97 if msg.ai_mode == "GEMINI_LIVE" else 0.94)
+        if not self.clients:
+            return
         await self._broadcast_json({"type": "AGENT_LOG", "data": msg.model_dump()})
 
     async def broadcast_state(self) -> None:
+        if not self.clients:
+            return
         snapshot = self.get_snapshot()
         await self._broadcast_json({"type": "STATE_UPDATE", "data": snapshot.model_dump()})
 
@@ -189,7 +199,7 @@ class SimulationManager:
         async with self._lock:
             self.tick_count += 1
             # 6x visual time acceleration so smooth motion is clearly visible live
-            visual_hours = (dt_seconds * 6.0) / 3600.0
+            visual_hours = (dt_seconds * SIMULATION_CONFIG.visual_time_acceleration) / 3600.0
 
             for v in self.vehicles:
                 if v.status not in ("EN_ROUTE", "REROUTING") or len(v.route) < 2:
@@ -206,7 +216,10 @@ class SimulationManager:
                 step_km = v.speed_kmh * visual_hours
                 seg_dist_km = haversine_km(v.location, target_wp)
 
-                if seg_dist_km <= step_km or seg_dist_km < 0.05:
+                if (
+                    seg_dist_km <= step_km
+                    or seg_dist_km < SIMULATION_CONFIG.delivery_segment_tolerance_km
+                ):
                     v.location = target_wp.model_copy()
                     v.route_index += 1
                 else:
@@ -220,17 +233,61 @@ class SimulationManager:
                 remaining_points = [v.location] + v.route[v.route_index + 1 :]
                 rem_km = route_distance_km(remaining_points)
                 v.distance_remaining_km = round(rem_km, 2)
-                v.eta_minutes = round((rem_km / max(v.speed_kmh, 20.0)) * 60.0, 1)
-                drain = 0.08 if v.vehicle_type == "MEDICAL_DRONE" else 0.03
-                v.fuel_or_battery_pct = round(max(12.0, v.fuel_or_battery_pct - drain), 1)
+                v.eta_minutes = round(
+                    (
+                        rem_km
+                        / max(v.speed_kmh, SIMULATION_CONFIG.minimum_tick_vehicle_speed_kmph)
+                    )
+                    * 60.0,
+                    1,
+                )
+                drain = (
+                    SIMULATION_CONFIG.drone_fuel_drain_pct_per_tick
+                    if v.vehicle_type == "MEDICAL_DRONE"
+                    else SIMULATION_CONFIG.ground_fuel_drain_pct_per_tick
+                )
+                v.fuel_or_battery_pct = round(
+                    max(
+                        SIMULATION_CONFIG.fuel_depletion_floor_pct,
+                        v.fuel_or_battery_pct - drain,
+                    ),
+                    1,
+                )
 
                 if v.cargo.medical_kits > 0:
-                    ambient_factor = max(0.7, 1.0 + max(0.0, self.weather.temperature_c - 25.0) * 0.08)
-                    delay_factor = 1.45 if v.rerouted else 1.0
-                    thermal_decay = (0.04 if v.vehicle_type == "MEDICAL_DRONE" else 0.09) * ambient_factor * delay_factor
-                    v.cold_chain_integrity_pct = round(max(40.0, v.cold_chain_integrity_pct - thermal_decay), 1)
+                    ambient_factor = max(
+                        SIMULATION_CONFIG.cold_chain_tick_ambient_floor,
+                        1.0
+                        + max(
+                            0.0,
+                            self.weather.temperature_c
+                            - SIMULATION_CONFIG.cold_chain_tick_reference_c,
+                        )
+                        * SIMULATION_CONFIG.cold_chain_tick_ambient_factor_per_c,
+                    )
+                    delay_factor = (
+                        SIMULATION_CONFIG.rerouted_cold_chain_delay_factor
+                        if v.rerouted
+                        else 1.0
+                    )
+                    decay = (
+                        SIMULATION_CONFIG.drone_cold_chain_decay_pct_per_tick
+                        if v.vehicle_type == "MEDICAL_DRONE"
+                        else SIMULATION_CONFIG.ground_cold_chain_decay_pct_per_tick
+                    )
+                    thermal_decay = decay * ambient_factor * delay_factor
+                    v.cold_chain_integrity_pct = round(
+                        max(
+                            SIMULATION_CONFIG.cold_chain_integrity_floor_pct,
+                            v.cold_chain_integrity_pct - thermal_decay,
+                        ),
+                        1,
+                    )
 
-                if v.route_index >= len(v.route) - 1 and rem_km < 0.15:
+                if (
+                    v.route_index >= len(v.route) - 1
+                    and rem_km < SIMULATION_CONFIG.delivery_completion_tolerance_km
+                ):
                     target = next((s for s in self.shelters if s.id == v.target_shelter_id), None)
                     if target:
                         completed_events.append((v, target))
@@ -244,7 +301,10 @@ class SimulationManager:
                 shelter.needed_supplies.food_rations = max(0, shelter.needed_supplies.food_rations - v.cargo.food_rations)
                 shelter.needed_supplies.power_packs = max(0, shelter.needed_supplies.power_packs - v.cargo.power_packs)
 
-                if shelter.needed_supplies.medical_kits <= 10:
+                if (
+                    shelter.needed_supplies.medical_kits
+                    <= SIMULATION_CONFIG.minimum_delivery_sos_medical_kits
+                ):
                     shelter.sos_active = False
                     if shelter.urgency_level == "CRITICAL":
                         shelter.urgency_level = "HIGH"
@@ -259,12 +319,27 @@ class SimulationManager:
                 self._assign_next_mission_or_idle(v)
 
             # Dynamic flood expansion driven by real-time Open-Meteo precipitation
-            if self.tick_count % 5 == 0:
+            if self.tick_count % SIMULATION_CONFIG.hazard_expansion_interval_ticks == 0:
                 for h in self.hazards:
                     if h.active and h.hazard_type in ("FLASH_FLOOD", "STORM_SURGE"):
-                        rate = h.expansion_rate_m_per_min or (18.0 + self.weather.precipitation_mm * 12.0)
-                        step_m = max(3, int(round((rate / 60.0) * 5.0)))
-                        h.radius_m = min(4500, h.radius_m + step_m)
+                        rate = h.expansion_rate_m_per_min or (
+                            SIMULATION_CONFIG.hazard_expansion_base_rate_m_per_min
+                            + self.weather.precipitation_mm
+                            * SIMULATION_CONFIG.hazard_expansion_precip_factor
+                        )
+                        step_m = max(
+                            SIMULATION_CONFIG.minimum_hazard_expansion_step_m,
+                            int(
+                                round(
+                                    (rate / 60.0)
+                                    * SIMULATION_CONFIG.hazard_expansion_interval_ticks
+                                )
+                            ),
+                        )
+                        h.radius_m = min(
+                            SIMULATION_CONFIG.max_hazard_radius_m,
+                            h.radius_m + step_m,
+                        )
 
         for v, shelter in completed_events:
             await self.swarm.commander_authorize_decision(
@@ -305,7 +380,15 @@ class SimulationManager:
             key=lambda s: (1 if s.sos_active else 0, s.needed_supplies.total_units()),
             reverse=True,
         )
-        stock_wh = next((w for w in self.warehouses if w.status != "DEPLETED" and w.stock.total_units() > 200), None)
+        stock_wh = next(
+            (
+                w
+                for w in self.warehouses
+                if w.status != "DEPLETED"
+                and w.stock.total_units() > SIMULATION_CONFIG.minimum_warehouse_mission_stock_units
+            ),
+            None,
+        )
         if not shelters_by_need or not stock_wh:
             v.status = "IDLE"
             v.route = []
@@ -338,7 +421,10 @@ class SimulationManager:
         v.corridor_label = corridor
         rem = route_distance_km(poly)
         v.distance_remaining_km = round(rem, 2)
-        v.eta_minutes = round((rem / max(v.speed_kmh, 25.0)) * 60.0, 1)
+        v.eta_minutes = round(
+            (rem / max(v.speed_kmh, SIMULATION_CONFIG.minimum_ground_speed_kmph)) * 60.0,
+            1,
+        )
         if v.id not in target.assigned_vehicle_ids:
             target.assigned_vehicle_ids.append(v.id)
 
@@ -351,7 +437,10 @@ class SimulationManager:
         idx = max(0, min(start_idx, max(0, len(route) - 2)))
         for i in range(idx, len(route) - 1):
             a, b = route[i], route[i + 1]
-            if point_to_segment_distance_m(hazard.center, a, b) <= hazard.radius_m + 180:
+            if (
+                point_to_segment_distance_m(hazard.center, a, b)
+                <= hazard.radius_m + SIMULATION_CONFIG.flood_buffer_m
+            ):
                 return Coordinates(
                     lat=round((a.lat + b.lat) / 2.0, 6),
                     lng=round((a.lng + b.lng) / 2.0, 6),
@@ -362,12 +451,17 @@ class SimulationManager:
         self,
         center: Coordinates,
         corridor: str,
-        radius_m: int = 2400,
+        radius_m: int = SIMULATION_CONFIG.default_hazard_radius_m,
         label_prefix: str = "Flash Flood Zone",
     ) -> dict[str, Any]:
         async with self._lock:
             self._flood_counter += 1
-            expansion_rate = round(22.0 + self.weather.precipitation_mm * 14.0, 1)
+            expansion_rate = round(
+                SIMULATION_CONFIG.injected_hazard_base_rate_m_per_min
+                + self.weather.precipitation_mm
+                * SIMULATION_CONFIG.injected_hazard_precip_factor,
+                1,
+            )
             hazard = Hazard(
                 id=f"HAZ-FL-{self._flood_counter:02d}",
                 name=f"{label_prefix} #{self._flood_counter:02d}",
@@ -485,7 +579,7 @@ class SimulationManager:
         return await self._spawn_hazard_and_react(
             center=flood_center,
             corridor=corridor,
-            radius_m=2400,
+            radius_m=SIMULATION_CONFIG.default_hazard_radius_m,
             label_prefix="Flash Flood Zone",
         )
 
@@ -496,7 +590,7 @@ class SimulationManager:
         return await self._spawn_hazard_and_react(
             center=center,
             corridor=corridor,
-            radius_m=2200,
+            radius_m=SIMULATION_CONFIG.custom_hazard_radius_m,
             label_prefix="Custom Flood Zone",
         )
 
@@ -635,7 +729,12 @@ class SimulationManager:
 
         async with self._lock:
             existing = next(
-                (s for s in self.shelters if haversine_km(s.location, loc_coord) <= 1.2),
+                (
+                    s
+                    for s in self.shelters
+                    if haversine_km(s.location, loc_coord)
+                    <= SIMULATION_CONFIG.nearby_shelter_match_radius_km
+                ),
                 None,
             )
             if existing:
@@ -714,7 +813,7 @@ class SimulationManager:
             if splits and backup_veh:
                 sec_wh, sec_cargo = splits[0]
                 neediest = max(self.shelters, key=lambda s: s.needed_supplies.total_units())
-                poly, corridor, _ = self.swarm.compute_safe_ground_route(
+                poly, _, _ = self.swarm.compute_safe_ground_route(
                     sec_wh.location, neediest.location, self.hazards
                 )
                 backup_veh.location = sec_wh.location.model_copy()

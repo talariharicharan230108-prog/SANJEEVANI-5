@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ArchitectureModal from "./components/ArchitectureModal";
 import ChaosControlPanel from "./components/ChaosControlPanel";
 import SwarmThoughtStream from "./components/SwarmThoughtStream";
@@ -7,6 +7,14 @@ import TopKpiBar from "./components/TopKpiBar";
 import { useSwarmSocket } from "./hooks/useSwarmSocket";
 
 const DEMO_DURATION_MS = 25000;
+const EMPTY_COLLECTIONS = Object.freeze({
+  warehouses: [],
+  shelters: [],
+  vehicles: [],
+  hazards: [],
+  ghostRoutes: [],
+  auditLedger: [],
+});
 
 class DashboardErrorBoundary extends React.Component {
   constructor(props) {
@@ -142,7 +150,26 @@ function DashboardShell() {
     [triggerCustomHazard]
   );
 
-  const demoProgress = (demoElapsedMs / DEMO_DURATION_MS) * 100;
+  const handleToggleDropMode = useCallback(() => {
+    setDropMode((prev) => !prev);
+  }, []);
+  const handleOpenArchitecture = useCallback(() => setArchModalOpen(true), []);
+  const handleCloseArchitecture = useCallback(() => setArchModalOpen(false), []);
+  const demoProgress = useMemo(
+    () => (demoElapsedMs / DEMO_DURATION_MS) * 100,
+    [demoElapsedMs]
+  );
+  const collections = useMemo(
+    () => ({
+      warehouses: snapshot?.warehouses ?? EMPTY_COLLECTIONS.warehouses,
+      shelters: snapshot?.shelters ?? EMPTY_COLLECTIONS.shelters,
+      vehicles: snapshot?.vehicles ?? EMPTY_COLLECTIONS.vehicles,
+      hazards: snapshot?.hazards ?? EMPTY_COLLECTIONS.hazards,
+      ghostRoutes: snapshot?.ghost_routes ?? EMPTY_COLLECTIONS.ghostRoutes,
+      auditLedger: snapshot?.audit_ledger ?? EMPTY_COLLECTIONS.auditLedger,
+    }),
+    [snapshot]
+  );
 
   return (
     <div className="min-h-screen lg:h-screen w-full lg:overflow-hidden bg-[#090D16] text-slate-100 flex flex-col p-3 gap-3">
@@ -155,12 +182,12 @@ function DashboardShell() {
         demoStepLabel={demoStepLabel}
         demoElapsedSec={demoElapsedMs / 1000}
         onToggleDemo={handleToggleDemo}
-        onOpenArchitecture={() => setArchModalOpen(true)}
+        onOpenArchitecture={handleOpenArchitecture}
       />
 
       <ArchitectureModal
         open={archModalOpen}
-        onClose={() => setArchModalOpen(false)}
+        onClose={handleCloseArchitecture}
       />
 
       {!connected && !snapshot && (
@@ -188,12 +215,12 @@ function DashboardShell() {
         {/* Left Sidebar: Chaos Controls + Impact + Field Radio + Inventory + Fleet */}
         <div className="lg:col-span-3 min-h-0 h-full">
           <ChaosControlPanel
-            warehouses={snapshot?.warehouses || []}
-            vehicles={snapshot?.vehicles || []}
+            warehouses={collections.warehouses}
+            vehicles={collections.vehicles}
             impact={snapshot?.impact}
             pendingAction={pendingAction}
             dropMode={dropMode}
-            onToggleDropMode={() => setDropMode((prev) => !prev)}
+            onToggleDropMode={handleToggleDropMode}
             onTriggerChaos={handleChaosAction}
             onTriggerNlSos={triggerNlSos}
           />
@@ -202,11 +229,11 @@ function DashboardShell() {
         {/* Center Panel: Live Tactical Map */}
         <div className="lg:col-span-6 min-h-0 h-full">
           <TacticalMap
-            warehouses={snapshot?.warehouses || []}
-            shelters={snapshot?.shelters || []}
-            vehicles={snapshot?.vehicles || []}
-            hazards={snapshot?.hazards || []}
-            ghostRoutes={snapshot?.ghost_routes || []}
+            warehouses={collections.warehouses}
+            shelters={collections.shelters}
+            vehicles={collections.vehicles}
+            hazards={collections.hazards}
+            ghostRoutes={collections.ghostRoutes}
             dropMode={dropMode}
             onDropHazard={handleMapDropHazard}
           />
@@ -217,7 +244,7 @@ function DashboardShell() {
           <SwarmThoughtStream
             logs={logs}
             activeAgents={activeAgents}
-            auditLedger={snapshot?.audit_ledger || []}
+            auditLedger={collections.auditLedger}
             impact={snapshot?.impact}
             weather={snapshot?.weather}
           />
