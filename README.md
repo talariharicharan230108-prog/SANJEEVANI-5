@@ -148,7 +148,7 @@ Interactive Swagger API docs are served at **`http://127.0.0.1:8000/docs`**.
 ### GitHub Pages Frontend Deployment
 Pushing to `main` runs `.github/workflows/deploy-pages.yml` and publishes the React frontend at [https://talariharicharan230108-prog.github.io/SANJEEVANI-5/](https://talariharicharan230108-prog.github.io/SANJEEVANI-5/). The workflow can also be started manually from the GitHub Actions tab.
 
-GitHub Pages hosts only the static frontend; it does not run the FastAPI backend or WebSocket. The live page therefore needs a separately hosted backend for telemetry and controls to work. To serve the complete application from one container, the repository's `Dockerfile` can be used with a container hosting provider.
+The Pages build connects to the FastAPI API and WebSocket hosted at `https://sanjeevani-5.onrender.com`. Render may sleep when idle on its free plan, so the first request after inactivity can take longer.
 
 ### Manual Setup & Pytest Verification (`backend/tests/test_swarm.py`)
 Tests verified in `backend/tests/test_swarm.py`:

@@ -32,6 +32,8 @@ jobs:
         working-directory: frontend
         env:
           VITE_BASE_PATH: /SANJEEVANI-5/
+          VITE_API_URL: https://sanjeevani-5.onrender.com
+          VITE_WS_URL: wss://sanjeevani-5.onrender.com/ws
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
