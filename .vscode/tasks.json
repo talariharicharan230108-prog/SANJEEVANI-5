@@ -1,0 +1,150 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "SANJEEVANI-5 Frontend",
+			"type": "shell",
+			"command": "Set-Location 'C:\\Users\\haric\\OneDrive\\Documents\\PROMPT WARS\\frontend'; npm install --no-save --package-lock=false 'rollup@npm:@rollup/wasm-node'; if ($?) { npm run dev -- --host 127.0.0.1 }",
+			"args": [],
+			"isBackground": true,
+			"problemMatcher": [
+				"$vite"
+			],
+			"group": "build"
+		},
+		{
+			"label": "SANJEEVANI-5 Backend",
+			"type": "shell",
+			"command": "Set-Location 'C:\\Users\\haric\\OneDrive\\Documents\\PROMPT WARS\\backend'; if (!(Test-Path '.venv\\Scripts\\python.exe')) { python -m venv .venv }; if ($?) { & '.venv\\Scripts\\python.exe' -m pip install -r requirements.txt }; if ($?) { & '.venv\\Scripts\\python.exe' -m uvicorn main:app --host 127.0.0.1 --port 8000 }",
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Run SANJEEVANI-5",
+			"type": "shell",
+			"command": "cmd.exe",
+			"args": [
+				"/c",
+				"START_SANJEEVANI.bat"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Run SANJEEVANI-5 frontend",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"--prefix",
+				"frontend",
+				"run",
+				"dev"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Run SANJEEVANI-5 backend",
+			"type": "shell",
+			"command": ".\\backend\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"uvicorn",
+				"main:app",
+				"--app-dir",
+				"backend",
+				"--host",
+				"0.0.0.0",
+				"--port",
+				"8000"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Run SANJEEVANI-5 API",
+			"type": "shell",
+			"command": "python",
+			"args": [
+				"-m",
+				"uvicorn",
+				"main:app",
+				"--app-dir",
+				"backend",
+				"--host",
+				"0.0.0.0",
+				"--port",
+				"8000"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Install SANJEEVANI-5 backend dependencies",
+			"type": "shell",
+			"command": ".\\backend\\.venv\\bin\\python.exe",
+			"args": [
+				"-m",
+				"pip",
+				"install",
+				"-r",
+				"backend\\requirements.txt"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Create Python 3.12 backend environment",
+			"type": "shell",
+			"command": "C:\\Users\\haric\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+			"args": [
+				"-m",
+				"venv",
+				"backend\\.venv312"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Install Python 3.12 backend packages",
+			"type": "shell",
+			"command": ".\\backend\\.venv312\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"pip",
+				"install",
+				"-r",
+				"backend\\requirements.txt"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Start SANJEEVANI-5 backend API",
+			"type": "shell",
+			"command": ".\\backend\\.venv312\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"uvicorn",
+				"main:app",
+				"--app-dir",
+				"backend",
+				"--host",
+				"0.0.0.0",
+				"--port",
+				"8000"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}

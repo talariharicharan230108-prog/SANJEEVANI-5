@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #090d16;
+    color: #e2e8f0;
+  }
+}
+
+.glass-panel {
+  background: linear-gradient(180deg, rgba(15, 22, 36, 0.88) 0%, rgba(11, 16, 28, 0.92) 100%);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.14);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(9, 13, 22, 0.6);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.45);
+}
+
+/* Leaflet Dark Tactical Styling */
+.leaflet-container {
+  background: #090d16 !important;
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+.leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(95%) grayscale(25%);
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: rgba(13, 19, 33, 0.96) !important;
+  color: #e2e8f0 !important;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  border-radius: 0.75rem !important;
+}
+
+.leaflet-popup-close-button {
+  color: #94a3b8 !important;
+}
+.leaflet-popup-close-button:hover {
+  color: #f8fafc !important;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.sos-pulse-ring {
+  animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes hazardPulse {
+  0%,
+  100% {
+    fill-opacity: 0.24;
+    stroke-opacity: 0.85;
+  }
+  50% {
+    fill-opacity: 0.42;
+    stroke-opacity: 0.45;
+  }
+}
+
+.hazard-circle-pulse {
+  animation: hazardPulse 2s ease-in-out infinite;
+}
+
+/* Smooth transition for animated Leaflet markers */
+.leaflet-marker-icon {
+  transition: transform 0.85s linear;
+}
+
+.leaflet-container.drop-mode-active,
+.leaflet-container.drop-mode-active * {
+  cursor: crosshair !important;
+}

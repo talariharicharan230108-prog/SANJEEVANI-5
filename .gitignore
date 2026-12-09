@@ -1,0 +1,22 @@
+# Secrets & local environment
+backend/.env
+.env
+.env.local
+
+# Python virtual environments & bytecode
+backend/.venv/
+backend/.venv312/
+.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Frontend dependencies & build artifacts
+frontend/node_modules/
+node_modules/
+frontend/dist/
+
+# OS / Editor clutter
+.DS_Store
+Thumbs.db
