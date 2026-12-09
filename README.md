@@ -1,5 +1,5 @@
 # SANJEEVANI-5
-[![Deploy SANJEEVANI-5 to Cloud Run](https://github.com/talariharicharan230108-prog/SANJEEVANI-5/actions/workflows/deploy-cloud-run.yml/badge.svg)](https://github.com/talariharicharan230108-prog/SANJEEVANI-5/actions/workflows/deploy-cloud-run.yml)
+[![Deploy SANJEEVANI-5 to GitHub Pages](https://github.com/talariharicharan230108-prog/SANJEEVANI-5/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/talariharicharan230108-prog/SANJEEVANI-5/actions/workflows/deploy-pages.yml)
 
 **Autonomous Emergency Response & Supply Chain Logistics Multi-Agent Swarm**
 
@@ -145,20 +145,10 @@ where $w_{\text{urgency}} \in \{\text{CRITICAL}: 4.0,\; \text{HIGH}: 2.4,\; \tex
 Double-click **`START_SANJEEVANI.bat`** in the repository root, then open **`http://127.0.0.1:5173`** (or **`http://localhost:5173`**).  
 Interactive Swagger API docs are served at **`http://127.0.0.1:8000/docs`**.
 
-### Google Cloud Run Single-Container Deployment (`Dockerfile`)
-FastAPI automatically mounts compiled Vite assets (`/assets` and `/`) when `./static` or `../frontend/dist` is present without interfering with `/api/*`, `/ws`, `/health`, or `/docs`:
-```bash
-gcloud run deploy sanjeevani-5 --source . --region asia-south1 --allow-unauthenticated
-```
+### GitHub Pages Frontend Deployment
+Pushing to `main` runs `.github/workflows/deploy-pages.yml` and publishes the React frontend at [https://talariharicharan230108-prog.github.io/SANJEEVANI-5/](https://talariharicharan230108-prog.github.io/SANJEEVANI-5/). The workflow can also be started manually from the GitHub Actions tab.
 
-### Automated Cloud Run Deployment (GitHub Actions)
-Pushing to `main` runs `.github/workflows/deploy-cloud-run.yml`, which builds the Dockerfile and deploys the full React + FastAPI application to Cloud Run in `asia-south1`. The workflow also supports manual runs from the GitHub Actions tab.
-
-Configure these repository secrets or variables for Workload Identity Federation:
-- `GCP_WORKLOAD_IDENTITY_PROVIDER`
-- `GCP_SERVICE_ACCOUNT`
-
-Set the `GCP_PROJECT_ID` repository variable if the project ID cannot be inferred from the configured identity. The Google Cloud project must have Cloud Run, Cloud Build, and Artifact Registry APIs enabled, and the service account must have the permissions required to deploy Cloud Run services from source. After a successful run, the Actions summary shows the live service URL.
+GitHub Pages hosts only the static frontend; it does not run the FastAPI backend or WebSocket. The live page therefore needs a separately hosted backend for telemetry and controls to work. To serve the complete application from one container, the repository's `Dockerfile` can be used with a container hosting provider.
 
 ### Manual Setup & Pytest Verification (`backend/tests/test_swarm.py`)
 Tests verified in `backend/tests/test_swarm.py`:
